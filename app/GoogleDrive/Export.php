@@ -174,7 +174,7 @@ class Export extends Export_Base {
 			);
 		} catch ( Exception $e ) {
 			// log this event.
-			Log::get_instance()->create( __( 'The file could not be shared for anyone with the link in Google Drive, so it would not be public available (e.g. as your Google Workspace does not allow this). Enable "Save files privately" for this external source to export files without sharing them. Error:', 'external-files-from-google-drive' ) . ' <code>' . esc_html( $e->getMessage() ) . '</code>', $target, 'error' );
+			Log::get_instance()->create( __( 'The file could not be shared for anyone with the link in Google Drive, so it would not be public available (e.g. as your Google Workspace does not allow this). Enable "Prevent direct access at the source" for this external source to export files without sharing them. Error:', 'external-files-from-google-drive' ) . ' <code>' . esc_html( $e->getMessage() ) . '</code>', $target, 'error' );
 
 			// return false as the file is not public.
 			return false;

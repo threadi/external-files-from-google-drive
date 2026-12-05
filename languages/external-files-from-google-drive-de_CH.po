@@ -565,8 +565,8 @@ msgid "The response from Google OAuth does not match a connection started by thi
 msgstr "Die Antwort von Google OAuth gehört zu keiner Verbindung, die dieser Benutzer gestartet hat, und wurde ignoriert."
 
 #: app/GoogleDrive/Export.php:177
-msgid "The file could not be shared for anyone with the link in Google Drive, so it would not be public available (e.g. as your Google Workspace does not allow this). Enable \"Save files privately\" for this external source to export files without sharing them. Error:"
-msgstr "Die Datei konnte in Google Drive nicht für alle mit dem Link freigegeben werden und wäre daher nicht öffentlich erreichbar (z. B. weil dein Google Workspace das nicht erlaubt). Aktiviere „Dateien privat speichern“ für diese externe Quelle, um Dateien ohne Freigabe zu exportieren. Fehler:"
+msgid "The file could not be shared for anyone with the link in Google Drive, so it would not be public available (e.g. as your Google Workspace does not allow this). Enable \"Prevent direct access at the source\" for this external source to export files without sharing them. Error:"
+msgstr "Die Datei konnte in Google Drive nicht für alle mit dem Link freigegeben werden und wäre daher nicht öffentlich erreichbar (z. B. weil dein Google Workspace das nicht erlaubt). Aktiviere „Direkten Zugriff an der Quelle verhindern“ für diese externe Quelle, um Dateien ohne Freigabe zu exportieren. Fehler:"
 
 #: app/GoogleDrive/Export.php:210
 msgid "The uploaded file could not be removed from Google Drive again. Please remove it manually. Error:"
