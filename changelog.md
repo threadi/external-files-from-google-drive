@@ -11,6 +11,7 @@
 ### Changed
 
 - Changed the name of the option in the hint for files, which could not be shared, to "Prevent direct access at the source" of External Files in Media Library 6.1.0
+- Compatible with PHP 8.6
 
 ## [2.0.0] - 22.11.2026
 
