@@ -79,7 +79,9 @@ abstract class externalFilesFromGoogleDriveTests extends WP_UnitTestCase {
 			// enable error reporting.
 			error_reporting( E_ALL );
 
-			// enable the extended log mode.
+			// enable the debug mode ("efml_debug" since version 6.1.0 of the main plugin, "eml_log_mode" before).
+			update_option( 'efml_debug', 1 );
+			update_option( 'efml_debug_auto_off', 0 );
 			update_option( 'eml_log_mode', 2 );
 
 			// initialize the main plugin.

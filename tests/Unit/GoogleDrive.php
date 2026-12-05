@@ -627,12 +627,15 @@ class GoogleDrive extends externalFilesFromGoogleDriveTests {
 		$this->assertEquals( 'my-client-secret', $google_drive->get_client_secret() );
 
 		// test 4: direct input with own values, which are registered as settings (they are decrypted on reading).
-		add_filter( 'option_eml_google_drive_credential_client_id', array( $google_drive, 'decrypt_value' ) );
-		add_filter( 'option_eml_google_drive_credential_client_secret', array( $google_drive, 'decrypt_value' ) );
+		// The settings use the read callback of the plugin as filter "option_<name>", so we use the same callback.
+		$read_client_id     = $this->call_method( $google_drive, 'get_crypt_callback', array( 'read', 'option:eml_google_drive_credential_client_id' ) );
+		$read_client_secret = $this->call_method( $google_drive, 'get_crypt_callback', array( 'read', 'option:eml_google_drive_credential_client_secret' ) );
+		add_filter( 'option_eml_google_drive_credential_client_id', $read_client_id );
+		add_filter( 'option_eml_google_drive_credential_client_secret', $read_client_secret );
 		$this->assertEquals( 'my-client-id', $google_drive->get_client_id() );
 		$this->assertEquals( 'my-client-secret', $google_drive->get_client_secret() );
-		remove_filter( 'option_eml_google_drive_credential_client_id', array( $google_drive, 'decrypt_value' ) );
-		remove_filter( 'option_eml_google_drive_credential_client_secret', array( $google_drive, 'decrypt_value' ) );
+		remove_filter( 'option_eml_google_drive_credential_client_id', $read_client_id );
+		remove_filter( 'option_eml_google_drive_credential_client_secret', $read_client_secret );
 	}
 
 	/**
@@ -868,17 +871,28 @@ class GoogleDrive extends externalFilesFromGoogleDriveTests {
 		// test 1: other requests are not changed.
 		$this->assertEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
 
-		// test 2: request without access token.
+		// test 2: response without a connection started by the actual user is ignored.
 		set_query_var( 'emlgoogledrive', 1 );
 		$this->set_mode( 'global' );
 		$this->assertNotEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
 		$this->assertTrue( is_404() );
+		$this->assertStringContainsString( 'does not match a connection started by this user', $this->get_log_entries()[0]['log'] );
 
-		// test 3: request without state in direct input mode.
+		// the following requests belong to a connection, which has been started by an administrator.
+		$this->do_login();
+
+		// test 3: request without access token.
+		update_user_meta( get_current_user_id(), 'efml_google_drive_oauth_started', time() );
+		$this->assertNotEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
+		$this->assertTrue( is_404() );
+
+		// test 4: request without state in direct input mode.
 		$this->set_mode( 'direct_input' );
+		update_user_meta( get_current_user_id(), 'efml_google_drive_oauth_started', time() );
 		$this->assertNotEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
 		$this->assertStringContainsString( 'Missing state', $this->get_log_entries()[0]['log'] );
 		set_query_var( 'emlgoogledrive', '' );
+		$this->set_mode( 'global' );
 	}
 
 	/**
