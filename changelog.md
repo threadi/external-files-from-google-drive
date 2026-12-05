@@ -8,6 +8,10 @@
 - Added support for the option to synchronize subdirectories of External Files in Media Library 6.1.0: folders could be synchronized with their subfolders, the main directory without subfolders uses only the files in the root of Google Drive
 - Added skipping of subfolders, which could not be read: no file is deleted after such a synchronization
 
+### Changed
+
+- Changed the name of the option in the hint for files, which could not be shared, to "Prevent direct access at the source" of External Files in Media Library 6.1.0
+
 ## [2.0.0] - 22.11.2026
 
 ### Added

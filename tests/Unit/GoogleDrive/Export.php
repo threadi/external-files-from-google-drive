@@ -227,7 +227,7 @@ class Export extends externalFilesFromGoogleDriveTests {
 		// the uploaded file has been deleted, the log names the reason.
 		$requests = $this->get_google_requests();
 		$this->assertEquals( 'DELETE', end( $requests )['method'] );
-		$this->assertStringContainsString( 'Save files privately', (string) wp_json_encode( $this->get_log_entries( 'https://drive.google.com/drive/' ) ) );
+		$this->assertStringContainsString( 'Prevent direct access at the source', (string) wp_json_encode( $this->get_log_entries( 'https://drive.google.com/drive/' ) ) );
 	}
 
 	/**
