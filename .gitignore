@@ -1,5 +1,6 @@
 /.idea
 *.zip
+*.zip.sig
 languages/*.json
 /vendor/
 /svn/

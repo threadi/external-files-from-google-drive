@@ -45,6 +45,18 @@ After checkout go through the following steps:
 
 1. Create a new tag with the new version number.
 2. The release zip will be created by GitHub action.
+3. Approve the job "Sign and publish the release" under _Actions_: it signs the zip and publishes the release.
+
+### Signature
+
+External Files in Media Library 7.0.0 or newer only installs and updates this extension, if the release contains a valid
+signature (_.zip.sig_). The GitHub action creates it with _bin/sign-release.php_ and the private key in the secret
+`EFML_SIGNING_KEY` of the environment `release`. How to create, save and change the keys is described in the
+[documentation of the main plugin](https://github.com/threadi/external-files-in-media-library/blob/master/docs/release-signing.md).
+
+To sign a zip on your own computer, e.g. for a release by hand (the version must be the tag of the release on GitHub):
+
+`read -rs EFML_SIGNING_KEY && export EFML_SIGNING_KEY && php bin/sign-release.php <zip> <version>; unset EFML_SIGNING_KEY`
 
 ## Translations
 

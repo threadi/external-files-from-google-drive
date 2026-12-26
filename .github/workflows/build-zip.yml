@@ -6,6 +6,10 @@ on:
       - '*'
   workflow_dispatch:
 
+# nothing in this workflow may write to the repository, unless a job asks for it itself (see "release").
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build release zip
@@ -77,12 +81,67 @@ jobs:
           zip -urq ${{ github.event.repository.name }}_${{ github.ref_name }}.zip ${{ github.event.repository.name }}/vendor-prefixed/*
           cp ${{ github.event.repository.name }}_${{ github.ref_name }}.zip ${{ github.event.repository.name }}/
 
-      - name: Create Release
-        uses: softprops/action-gh-release@v3
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          files: ${{ github.event.repository.name }}_${{ github.ref_name }}.zip
-
       - uses: anchore/sbom-action@v0
+        with:
+          output-file: ${{ runner.temp }}/sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+
+      # the release is signed in an own job, so the other tools of the build have no access to the private key.
+      - name: Provide the zip for the signature
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          cp "../${{ github.event.repository.name }}_${{ github.ref_name }}.zip" "$RUNNER_TEMP/release/"
+          cp "$RUNNER_TEMP/sbom.spdx.json" "$RUNNER_TEMP/release/${{ github.event.repository.name }}-build.spdx.json"
+
+      - name: Upload the zip
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Sign and publish the release
+    needs: build
+    # only for a tag, never for a manual run of a branch.
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    # contains the private key and waits for the approval, see readme.md.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Fetch the zip
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+
+      - name: Sign the zip
+        env:
+          EFML_SIGNING_KEY: ${{ secrets.EFML_SIGNING_KEY }}
+        run: php bin/sign-release.php "release/${GITHUB_REPOSITORY#*/}_${GITHUB_REF_NAME}.zip" "$GITHUB_REF_NAME"
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # the release was created by hand, together with the tag: add the files to it, the signature first.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" release/*.sig --clobber
+            gh release upload "$GITHUB_REF_NAME" release/*.zip release/*.json --clobber
+            exit 0
+          fi
+
+          gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "$GITHUB_REF_NAME" --notes ""
