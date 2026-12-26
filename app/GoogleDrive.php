@@ -36,7 +36,7 @@ use ExternalFilesInMediaLibrary\Services\Service_Base;
 use ExternalFilesFromGoogleDrive\Dependencies\Google\Service\Drive;
 use ExternalFilesFromGoogleDrive\Dependencies\Google\Service\Drive\DriveFile;
 use ExternalFilesFromGoogleDrive\Dependencies\Google\Service\Exception;
-use ExternalFilesFromGoogleDrive\Dependencies\GuzzleHttp\Exception\ConnectException;
+use ExternalFilesFromGoogleDrive\Dependencies\Psr\Http\Client\NetworkExceptionInterface;
 use ExternalFilesFromGoogleDrive\Dependencies\Psr\Http\Message\ResponseInterface;
 use JsonException;
 use WP_Error;
@@ -2620,7 +2620,7 @@ class GoogleDrive extends Service_Base implements Service {
 		}
 
 		// bail if Google Drive could not be reached or has a problem.
-		if ( $error instanceof ConnectException || ( $error instanceof Exception && $error->getCode() >= 500 ) ) {
+		if ( $error instanceof NetworkExceptionInterface || ( $error instanceof Exception && $error->getCode() >= 500 ) ) {
 			throw $this->get_connection_test_exception( $error, __( 'Google Drive could not be reached.', 'external-files-from-google-drive' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 

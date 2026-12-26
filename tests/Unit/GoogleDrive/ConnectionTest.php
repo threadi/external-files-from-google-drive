@@ -149,6 +149,19 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 	}
 
 	/**
+	 * Test the connection test, if Google Drive accepts the connection, but does not answer.
+	 *
+	 * @return void
+	 */
+	public function test_connection_test_without_answer(): void {
+		$this->connect();
+		$this->add_google_response( 'GET', 'files', 0 );
+		$steps = array_column( GoogleDrive::get_instance()->run_connection_test(), null, 'name' );
+		$this->assertFalse( $steps['connect']['success'] );
+		$this->assertStringContainsString( 'could not be reached', $steps['connect']['message'] );
+	}
+
+	/**
 	 * Test the connection test without the permission to upload: an existing file is downloaded, no document of Google.
 	 *
 	 * @return void

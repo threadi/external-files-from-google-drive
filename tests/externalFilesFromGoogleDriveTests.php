@@ -208,6 +208,11 @@ abstract class externalFilesFromGoogleDriveTests extends WP_UnitTestCase {
 				continue;
 			}
 
+			// the status 0 means: Google accepts the connection, but does not answer.
+			if ( 0 === $response['status'] ) {
+				return Create::rejectionFor( new \ExternalFilesFromGoogleDrive\Dependencies\GuzzleHttp\Exception\NetworkTimeoutException( 'Operation timed out', $request ) );
+			}
+
 			// return the response.
 			return Create::promiseFor( new Response( $response['status'], $response['headers'], $response['body'] ) );
 		}
