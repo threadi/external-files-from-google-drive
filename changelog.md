@@ -4,7 +4,7 @@
 
 ### Added
 
-- Added more steps in the connection test for the report of External Files in Media Library 6.3.0: it names whether the storage is not reachable, the login is wrong or a permission is missing, and checks the download of files. It also checks the free storage space.
+- Added more steps in the connection test for the report of External Files in Media Library 7.0.0: it names whether the storage is not reachable, the login is wrong or a permission is missing, and checks the download of files. It also checks the free storage space.
 
 ### Changed
 
