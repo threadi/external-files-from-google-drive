@@ -72,13 +72,9 @@ abstract class externalFilesFromGoogleDriveTests extends WP_UnitTestCase {
 	 * @return void
 	 */
 	public static function set_up_before_class(): void {
-		parent::set_up_before_class();
-
-		// prepare to load just one time.
-		if ( ! did_action( 'efmlgd_test_preparation_loaded' ) ) {
-			// enable error reporting.
-			error_reporting( E_ALL );
-
+		// install the plugins one time before the parent saves the options of the site: since WordPress 7.2 the test
+		// library restores the options to this state after each test class, so options added later would be deleted.
+		if ( ! did_action( 'efmlgd_test_installation_loaded' ) ) {
 			// enable the debug mode ("efml_debug" since version 6.1.0 of the main plugin, "eml_log_mode" before).
 			update_option( 'efml_debug', 1 );
 			update_option( 'efml_debug_auto_off', 0 );
@@ -89,6 +85,17 @@ abstract class externalFilesFromGoogleDriveTests extends WP_UnitTestCase {
 
 			// initialize this plugin (adds the capability for Google Drive).
 			\ExternalFilesFromGoogleDrive\Plugin\Init::get_instance()->activation();
+
+			// mark as installed.
+			do_action( 'efmlgd_test_installation_loaded' );
+		}
+
+		parent::set_up_before_class();
+
+		// prepare to load just one time.
+		if ( ! did_action( 'efmlgd_test_preparation_loaded' ) ) {
+			// enable error reporting.
+			error_reporting( E_ALL );
 
 			// start with an empty log, as its table is kept between test runs.
 			\ExternalFilesInMediaLibrary\Plugin\Log::get_instance()->truncate_log();

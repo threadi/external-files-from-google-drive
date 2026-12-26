@@ -36,6 +36,8 @@ use ExternalFilesInMediaLibrary\Services\Service_Base;
 use ExternalFilesFromGoogleDrive\Dependencies\Google\Service\Drive;
 use ExternalFilesFromGoogleDrive\Dependencies\Google\Service\Drive\DriveFile;
 use ExternalFilesFromGoogleDrive\Dependencies\Google\Service\Exception;
+use ExternalFilesFromGoogleDrive\Dependencies\GuzzleHttp\Exception\ConnectException;
+use ExternalFilesFromGoogleDrive\Dependencies\Psr\Http\Message\ResponseInterface;
 use JsonException;
 use WP_Error;
 use WP_User;
@@ -108,6 +110,20 @@ class GoogleDrive extends Service_Base implements Service {
 	 * @var string
 	 */
 	private string $connection_test_file_id = '';
+
+	/**
+	 * The files of the folder during the connection test.
+	 *
+	 * @var array<int,DriveFile>|null
+	 */
+	private ?array $connection_test_files = null;
+
+	/**
+	 * The error during reading the folder for the connection test.
+	 *
+	 * @var \Exception|null
+	 */
+	private ?\Exception $connection_test_error = null;
 
 	/**
 	 * The object name.
@@ -2542,7 +2558,95 @@ class GoogleDrive extends Service_Base implements Service {
 		Log::get_instance()->create( esc_html( $message ) . ' <code>' . esc_html( $e->getMessage() ) . '</code>', $this->get_url_mark(), 'error' );
 
 		// return the exception with the short message.
-		return new \Exception( $message . ' ' . __( 'Check the log for details.', 'external-files-from-google-drive' ) );
+		return new \Exception( $message, 0, $e );
+	}
+
+	/**
+	 * Request the files of the folder and return the error, if this failed.
+	 *
+	 * This request shows also, whether Google Drive is reachable and accepts our token.
+	 *
+	 * @return \Exception|null
+	 * @throws \Exception If the website is not connected.
+	 */
+	private function load_connection_test_files(): ?\Exception {
+		// use the result of the steps before.
+		if ( is_array( $this->connection_test_files ) ) {
+			return $this->connection_test_error;
+		}
+
+		// get the service.
+		$service = $this->get_connection_test_service();
+
+		// create the query for some files of the folder.
+		$query = array(
+			'pageSize' => 100,
+			'fields'   => 'files(id,name,size,trashed)',
+		);
+		if ( '' !== $this->get_connection_test_folder_id() ) {
+			$query['q'] = "'" . $this->get_connection_test_folder_id() . "' in parents";
+		}
+
+		// list the folder.
+		$this->connection_test_files = array();
+		$this->connection_test_error = null;
+		try {
+			$this->connection_test_files = $service->files->listFiles( $query )->getFiles();
+		} catch ( \Exception $e ) {
+			$this->connection_test_error = $e;
+		}
+		return $this->connection_test_error;
+	}
+
+	/**
+	 * Check whether Google Drive is reachable.
+	 *
+	 * Requires "External Files in Media Library" 6.3.0 or newer.
+	 *
+	 * @since 2.2.0 Available since 2.2.0.
+	 *
+	 * @return string|null
+	 * @throws \Exception If the step failed.
+	 */
+	protected function test_connection_connect(): ?string {
+		// forget the result of the last test.
+		$this->connection_test_files = null;
+
+		// get the result of the request. If the website is not connected, the next step reports it.
+		try {
+			$error = $this->load_connection_test_files();
+		} catch ( \Exception $e ) {
+			return null;
+		}
+
+		// bail if Google Drive could not be reached or has a problem.
+		if ( $error instanceof ConnectException || ( $error instanceof Exception && $error->getCode() >= 500 ) ) {
+			throw $this->get_connection_test_exception( $error, __( 'Google Drive could not be reached.', 'external-files-from-google-drive' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		}
+
+		// return the message.
+		return __( 'Google Drive is reachable.', 'external-files-from-google-drive' );
+	}
+
+	/**
+	 * Check whether Google Drive accepts our token.
+	 *
+	 * Requires "External Files in Media Library" 6.3.0 or newer.
+	 *
+	 * @since 2.2.0 Available since 2.2.0.
+	 *
+	 * @return string|null
+	 * @throws \Exception If the step failed.
+	 */
+	protected function test_connection_login(): ?string {
+		// bail if the token is not valid (anymore).
+		$error = $this->load_connection_test_files();
+		if ( $error instanceof Exception && 401 === $error->getCode() ) {
+			throw $this->get_connection_test_exception( $error, __( 'Google Drive does not accept the connection of your website anymore.', 'external-files-from-google-drive' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		}
+
+		// return the message.
+		return __( 'The access data are valid.', 'external-files-from-google-drive' );
 	}
 
 	/**
@@ -2554,23 +2658,15 @@ class GoogleDrive extends Service_Base implements Service {
 	 * @throws \Exception If the step failed.
 	 */
 	protected function test_connection_list(): string {
-		// get the service.
-		$service = $this->get_connection_test_service();
-
-		// create the query for one file of the folder.
-		$query = array(
-			'pageSize' => 1,
-			'fields'   => 'files(id)',
-		);
-		if ( '' !== $this->get_connection_test_folder_id() ) {
-			$query['q'] = "'" . $this->get_connection_test_folder_id() . "' in parents";
+		// forget the result of the last test, as versions of the main plugin before 6.3.0 start with this step.
+		if ( ! method_exists( parent::class, 'test_connection_connect' ) ) {
+			$this->connection_test_files = null;
 		}
 
-		// list the folder.
-		try {
-			$service->files->listFiles( $query );
-		} catch ( \Exception $e ) {
-			throw $this->get_connection_test_exception( $e, __( 'The folder could not be read in Google Drive.', 'external-files-from-google-drive' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		// bail if the folder could not be read.
+		$error = $this->load_connection_test_files();
+		if ( $error instanceof \Exception ) {
+			throw $this->get_connection_test_exception( $error, __( 'The folder could not be read in Google Drive.', 'external-files-from-google-drive' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
 
 		// return the message.
@@ -2620,6 +2716,107 @@ class GoogleDrive extends Service_Base implements Service {
 
 		// return the internal URL of the file.
 		return $this->get_url_mark() . $this->connection_test_file_id;
+	}
+
+	/**
+	 * Download the test file from Google Drive.
+	 *
+	 * Requires "External Files in Media Library" 6.3.0 or newer.
+	 *
+	 * @since 2.2.0 Available since 2.2.0.
+	 *
+	 * @param string $url       The URL of the uploaded file.
+	 * @param string $file_name The name of the test file.
+	 *
+	 * @return string|null
+	 * @throws \Exception If the step failed.
+	 */
+	protected function test_connection_download( string $url, string $file_name ): ?string {
+		return $this->get_connection_test_content( $this->connection_test_file_id, $file_name );
+	}
+
+	/**
+	 * Download a small existing file from Google Drive.
+	 *
+	 * Requires "External Files in Media Library" 6.3.0 or newer.
+	 *
+	 * @since 2.2.0 Available since 2.2.0.
+	 *
+	 * @return string|null
+	 * @throws \Exception If the step failed.
+	 */
+	protected function test_connection_read(): ?string {
+		// get the files with their size. Documents of Google have none.
+		$files = array();
+		$ids   = array();
+		foreach ( (array) $this->connection_test_files as $file ) {
+			if ( ! $file->getTrashed() ) {
+				$files[ $file->getName() ] = absint( $file->getSize() );
+				$ids[ $file->getName() ]   = $file->getId();
+			}
+		}
+
+		// download the smallest one.
+		$file_name = $this->get_connection_test_existing_file( $files );
+		if ( ! is_null( $file_name ) ) {
+			$this->get_connection_test_content( $ids[ $file_name ], $file_name );
+		}
+		return $file_name;
+	}
+
+	/**
+	 * Return the content of a file for the connection test.
+	 *
+	 * @param string $file_id   The ID of the file.
+	 * @param string $file_name The name of the file.
+	 *
+	 * @return string
+	 * @throws \Exception If the file could not be downloaded.
+	 */
+	private function get_connection_test_content( string $file_id, string $file_name ): string {
+		try {
+			$response = $this->get_connection_test_service()->files->get( $file_id, array( 'alt' => 'media' ) );
+			return $response instanceof ResponseInterface ? (string) $response->getBody() : '';
+		} catch ( \Exception $e ) {
+			/* translators: %1$s will be replaced by a file name. */
+			throw $this->get_connection_test_exception( $e, sprintf( __( 'The file %1$s could not be downloaded.', 'external-files-from-google-drive' ), $file_name ) ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
+		}
+	}
+
+	/**
+	 * Return the free storage space in Google Drive.
+	 *
+	 * Requires "External Files in Media Library" 6.3.0 or newer.
+	 *
+	 * @since 2.2.0 Available since 2.2.0.
+	 *
+	 * @return int|null
+	 */
+	protected function test_connection_free_space(): ?int {
+		$quota = $this->get_connection_test_service()->about->get( array( 'fields' => 'storageQuota(limit,usage)' ) )->getStorageQuota();
+
+		// accounts without limit have no value for it.
+		return is_numeric( $quota->getLimit() ) ? (int) $quota->getLimit() - (int) $quota->getUsage() : null;
+	}
+
+	/**
+	 * Return what the user could do to solve a problem, which the connection test has found.
+	 *
+	 * Requires "External Files in Media Library" 6.3.0 or newer.
+	 *
+	 * @since 2.2.0 Available since 2.2.0.
+	 *
+	 * @param string $name The problem.
+	 *
+	 * @return string
+	 */
+	protected function get_connection_test_hint( string $name ): string {
+		return match ( $name ) {
+			'connect' => __( 'Try it again later. If it still does not work, ask your hosting provider whether your website is allowed to connect to Google Drive.', 'external-files-from-google-drive' ),
+			'login', 'access' => __( 'Connect your website with Google Drive again in the settings.', 'external-files-from-google-drive' ),
+			'list', 'upload', 'download', 'delete' => __( 'Check whether the folder still exists in Google Drive and the connected account is allowed to edit it.', 'external-files-from-google-drive' ),
+			default => parent::get_connection_test_hint( $name ),
+		};
 	}
 
 	/**

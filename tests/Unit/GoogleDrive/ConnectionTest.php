@@ -41,7 +41,9 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 	private function add_file_responses( bool $is_public ): void {
 		$this->add_google_response( 'POST', $this->upload_url, 200, array( 'id' => 'testfile1' ), array( 'uploadType' => 'multipart' ) );
 		$this->add_google_response( 'GET', 'files/testfile1/permissions', 200, array( 'permissions' => $is_public ? array( array( 'type' => 'anyone', 'role' => 'reader' ) ) : array() ) );
+		$this->add_google_response( 'GET', 'files/testfile1', 200, $this->call_method( GoogleDrive::get_instance(), 'get_connection_test_file_content' ), array( 'alt' => 'media' ) );
 		$this->add_google_response( 'DELETE', 'files/testfile1', 204 );
+		$this->add_google_response( 'GET', 'about', 200, array( 'storageQuota' => array( 'limit' => (string) ( 15 * GB_IN_BYTES ), 'usage' => (string) ( 5 * GB_IN_BYTES ) ) ) );
 	}
 
 	/**
@@ -55,7 +57,7 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 		$this->add_file_responses( true );
 		GoogleDrive::get_instance()->set_connection_test_directory( 'folder1/' );
 
-		$steps = GoogleDrive::get_instance()->run_connection_test();
+		$steps = array_column( GoogleDrive::get_instance()->run_connection_test(), null, 'name' );
 
 		$this->assertTrue( GoogleDrive::get_instance()->supports_connection_test() );
 		foreach ( $steps as $step ) {
@@ -64,7 +66,7 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 
 		// the file is uploaded into the folder.
 		$requests = $this->get_google_requests();
-		$this->assertEquals( array( 'GET', 'POST', 'GET', 'DELETE' ), array_column( $requests, 'method' ) );
+		$this->assertEquals( array( 'GET', 'POST', 'GET', 'GET', 'DELETE', 'GET' ), array_column( $requests, 'method' ) );
 		$this->assertStringContainsString( '"parents":["folder1"]', $requests[1]['body'] );
 	}
 
@@ -78,11 +80,11 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 		$this->add_google_response( 'GET', 'files', 200, array( 'files' => array() ) );
 		$this->add_file_responses( false );
 
-		$steps = GoogleDrive::get_instance()->run_connection_test();
+		$steps = array_column( GoogleDrive::get_instance()->run_connection_test(), null, 'name' );
 
-		$this->assertTrue( $steps[1]['success'] );
-		$this->assertFalse( $steps[2]['success'] );
-		$this->assertTrue( $steps[3]['success'] );
+		$this->assertTrue( $steps['upload']['success'] );
+		$this->assertFalse( $steps['public']['success'] );
+		$this->assertTrue( $steps['delete']['success'] );
 
 		// without folder no parents are used.
 		$this->assertStringNotContainsString( 'parents', $this->get_google_requests()[1]['body'] );
@@ -97,11 +99,11 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 		$this->connect();
 		$this->add_google_response( 'GET', 'files', 403, array( 'error' => array( 'code' => 403, 'message' => 'Forbidden' ) ) );
 
-		$steps = GoogleDrive::get_instance()->run_connection_test();
+		$steps = array_column( GoogleDrive::get_instance()->run_connection_test(), null, 'name' );
 
-		$this->assertFalse( $steps[0]['success'] );
-		$this->assertStringContainsString( 'could not be read', $steps[0]['message'] );
-		$this->assertTrue( $steps[1]['skipped'] );
+		$this->assertFalse( $steps['list']['success'] );
+		$this->assertStringContainsString( 'could not be read', $steps['list']['message'] );
+		$this->assertTrue( $steps['upload']['skipped'] );
 	}
 
 	/**
@@ -113,10 +115,10 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 		$this->do_login();
 		$this->set_mode( 'global' );
 
-		$steps = GoogleDrive::get_instance()->run_connection_test();
+		$steps = array_column( GoogleDrive::get_instance()->run_connection_test(), null, 'name' );
 
-		$this->assertFalse( $steps[0]['success'] );
-		$this->assertStringContainsString( 'not connected', $steps[0]['message'] );
+		$this->assertFalse( $steps['login']['success'] );
+		$this->assertStringContainsString( 'not connected', $steps['login']['message'] );
 	}
 
 	/**
@@ -128,5 +130,54 @@ class ConnectionTest extends externalFilesFromGoogleDriveTests {
 		$this->connect();
 		$actions = $this->call_method( GoogleDrive::get_instance(), 'get_global_actions' );
 		$this->assertContains( 'Run connection test', array_column( $actions, 'label' ) );
+	}
+
+	/**
+	 * Test the connection test, if Google Drive declines the token or the upload.
+	 *
+	 * @return void
+	 */
+	public function test_connection_test_names_the_reason(): void {
+		// the token is not valid anymore.
+		$this->connect();
+		$this->add_google_response( 'GET', 'files', 401, array( 'error' => array( 'code' => 401, 'message' => 'Invalid Credentials' ) ) );
+		$steps = array_column( GoogleDrive::get_instance()->run_connection_test(), null, 'name' );
+		$this->assertTrue( $steps['connect']['success'] );
+		$this->assertFalse( $steps['login']['success'] );
+		$this->assertStringContainsString( 'Invalid Credentials', $steps['login']['details'] );
+		$this->assertStringContainsString( 'again in the settings', $steps['login']['hint'] );
+	}
+
+	/**
+	 * Test the connection test without the permission to upload: an existing file is downloaded, no document of Google.
+	 *
+	 * @return void
+	 */
+	public function test_connection_test_reads_existing_file(): void {
+		$this->connect();
+		$files = array(
+			array(
+				'id'   => 'document1',
+				'name' => 'Document',
+			),
+			array(
+				'id'   => 'file1',
+				'name' => 'image.jpg',
+				'size' => '50',
+			),
+		);
+		$this->add_google_response( 'GET', 'files', 200, array( 'files' => $files ) );
+		$this->add_google_response( 'POST', $this->upload_url, 403, array( 'error' => array( 'code' => 403, 'message' => 'Forbidden' ) ), array( 'uploadType' => 'multipart' ) );
+		$this->add_google_response( 'GET', 'files/file1', 200, 'content', array( 'alt' => 'media' ) );
+		$this->add_google_response( 'GET', 'about', 200, array( 'storageQuota' => array( 'usage' => '5' ) ) );
+
+		$steps = array_column( GoogleDrive::get_instance()->run_connection_test(), null, 'name' );
+
+		$this->assertFalse( $steps['upload']['success'] );
+		$this->assertTrue( $steps['download']['success'], $steps['download']['message'] );
+		$this->assertStringContainsString( 'image.jpg', $steps['download']['message'] );
+
+		// accounts without limit are not checked.
+		$this->assertArrayNotHasKey( 'space', $steps );
 	}
 }
