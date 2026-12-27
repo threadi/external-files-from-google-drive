@@ -11,6 +11,11 @@
 
 - PHP Unit tests keep the debug mode and the settings for all test classes with WordPress 7.2
 
+### Fixed
+
+- Fixed not available return URL after the login at Google (404), if the permalinks have not been saved again after the activation or have been created by the request of a visitor
+- Fixed return URL for websites with simple permalinks
+
 ## [2.1.0] - 05.12.2026
 
 ### Added

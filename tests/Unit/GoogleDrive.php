@@ -871,16 +871,21 @@ class GoogleDrive extends externalFilesFromGoogleDriveTests {
 		// test 1: other requests are not changed.
 		$this->assertEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
 
-		// test 2: response without a connection started by the actual user is ignored.
+		// visitors get a 404 page without any log entry.
 		set_query_var( 'emlgoogledrive', 1 );
 		$this->set_mode( 'global' );
+		$logs = count( $this->get_log_entries() );
+		$this->assertNotEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
+		$this->assertTrue( is_404() );
+		$this->assertCount( $logs, $this->get_log_entries() );
+
+		// test 2: response without a connection started by the actual user is ignored.
+		$this->do_login();
 		$this->assertNotEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
 		$this->assertTrue( is_404() );
 		$this->assertStringContainsString( 'does not match a connection started by this user', $this->get_log_entries()[0]['log'] );
 
 		// the following requests belong to a connection, which has been started by an administrator.
-		$this->do_login();
-
 		// test 3: request without access token.
 		update_user_meta( get_current_user_id(), 'efml_google_drive_oauth_started', time() );
 		$this->assertNotEquals( 'template.php', $google_drive->check_for_oauth_return_url( 'template.php' ) );
@@ -1115,5 +1120,53 @@ class GoogleDrive extends externalFilesFromGoogleDriveTests {
 		// started too long ago.
 		update_user_meta( get_current_user_id(), 'efml_google_drive_oauth_started', time() - HOUR_IN_SECONDS );
 		$this->assertFalse( $this->call_method( $google_drive, 'is_connection_started_by_user' ) );
+	}
+
+	/**
+	 * Test that the return URL is available directly after the activation, also if the rewrite rules are created by the
+	 * request of a visitor, and that a missing rule is added before the user is forwarded to Google.
+	 *
+	 * @return void
+	 */
+	public function test_return_url_is_available(): void {
+		global $wp_rewrite;
+		$google_drive = $this->get_google_drive();
+		$rule         = 'emlgoogledrive?$';
+		$this->set_permalink_structure( '/%postname%/' );
+		$this->assertStringEndsWith( '/emlgoogledrive/', $this->call_method( $google_drive, 'get_real_redirect_uri' ) );
+
+		// the plugin is activated after "init" in the request.
+		unset( $wp_rewrite->extra_rules_top[ $rule ] );
+		\ExternalFilesFromGoogleDrive\Plugin\Init::get_instance()->activation();
+		\ExternalFilesInMediaLibrary\ExternalFiles\Proxy::do_refresh();
+		$this->assertArrayHasKey( $rule, get_option( 'rewrite_rules' ) );
+
+		// a visitor creates the rules.
+		unset( $wp_rewrite->extra_rules_top[ $rule ] );
+		wp_set_current_user( 0 );
+		$google_drive->init();
+		flush_rewrite_rules( false );
+		$this->assertArrayHasKey( $rule, get_option( 'rewrite_rules' ) );
+		$this->go_to( home_url( '/emlgoogledrive/' ) );
+		$this->assertSame( '1', get_query_var( 'emlgoogledrive' ) );
+
+		// the rule is missing: it is added.
+		update_option( 'rewrite_rules', array( 'other' => 'index.php?other=1' ) );
+		$this->call_method( $google_drive, 'repair_oauth_endpoint' );
+		$this->assertArrayHasKey( $rule, get_option( 'rewrite_rules' ) );
+
+		// nothing is changed, if it exists.
+		$rules = array( $rule => 'index.php?emlgoogledrive=1' );
+		update_option( 'rewrite_rules', $rules );
+		$this->call_method( $google_drive, 'repair_oauth_endpoint' );
+		$this->assertSame( $rules, get_option( 'rewrite_rules' ) );
+
+		// without permalinks a parameter is used.
+		$this->set_permalink_structure( '' );
+		$url = $this->call_method( $google_drive, 'get_real_redirect_uri' );
+		$this->assertStringEndsWith( '/?emlgoogledrive=1', $url );
+		$this->go_to( $url );
+		$this->assertSame( '1', get_query_var( 'emlgoogledrive' ) );
+		set_query_var( 'emlgoogledrive', '' );
 	}
 }

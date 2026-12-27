@@ -105,7 +105,10 @@ class Init {
 		// set the capabilities for this new service.
 		Roles::get_instance()->set( array( 'administrator', 'editor' ), 'efml_cap_' . GoogleDrive::get_instance()->get_name() );
 
-		// clear the permalinks.
+		// add the endpoint for the return from Google, as the plugin has been loaded after "init" in this request.
+		GoogleDrive::get_instance()->add_oauth_endpoint();
+
+		// clear the permalinks. This happens at the end of this request.
 		Proxy::get_instance()->set_refresh();
 	}
 

@@ -232,6 +232,12 @@ class GoogleDrive extends Service_Base implements Service {
 			add_filter( 'efml_protocols', array( $this, 'add_protocol' ) );
 		}
 
+		// add the endpoint for the return from Google in each request, as it is also necessary for users without the
+		// capability (and visitors), if WordPress creates the rewrite rules. The handling checks the permissions.
+		$this->add_oauth_endpoint();
+		add_filter( 'query_vars', array( $this, 'set_query_vars' ) );
+		add_filter( 'template_include', array( $this, 'check_for_oauth_return_url' ), 10, 1 );
+
 		// bail if user has no capability for this service.
 		if ( ! $this->is_import_allowed() ) {
 			return;
@@ -241,10 +247,8 @@ class GoogleDrive extends Service_Base implements Service {
 		$this->title = __( 'Choose file(s) from your Google Drive', 'external-files-from-google-drive' ); // @phpstan-ignore property.notFound
 
 		// use hooks.
-		add_filter( 'query_vars', array( $this, 'set_query_vars' ) );
 		add_action( 'admin_action_eml_google_drive_init', array( $this, 'initiate_connection' ) );
 		add_action( 'admin_action_eml_google_drive_disconnect', array( $this, 'disconnect_via_request' ) );
-		add_filter( 'template_include', array( $this, 'check_for_oauth_return_url' ), 10, 1 );
 		add_action( 'show_user_profile', array( $this, 'add_user_settings' ) );
 
 		// use the protocol for users with the capability, if the main plugin does not check it for imports.
@@ -258,6 +262,41 @@ class GoogleDrive extends Service_Base implements Service {
 		add_filter( 'efmlgd_google_drive_hide_file', array( $this, 'prevent_not_allowed_files' ), 10, 3 );
 		add_filter( 'efml_directory_listing_before_tree_building', array( $this, 'filter_on_directory_request' ), 10, 3 );
 		add_filter( 'efml_service_modes', array( $this, 'add_direct_input_mode' ), 10, 2 );
+	}
+
+	/**
+	 * Add the endpoint for the return from Google (OAuth).
+	 *
+	 * This must happen in each request, independent of the actual user: WordPress saves only the rules, which are
+	 * registered in the request, in which it creates them (e.g. the request of a visitor).
+	 *
+	 * @since 2.2.0 Available since 2.2.0.
+	 *
+	 * @return void
+	 */
+	public function add_oauth_endpoint(): void {
+		add_rewrite_rule( $this->get_oauth_slug() . '?$', 'index.php?' . $this->get_oauth_slug() . '=1', 'top' );
+	}
+
+	/**
+	 * Create the rewrite rules again, if the endpoint for the return from Google is missing in the saved rules.
+	 *
+	 * Without it the user would get a 404 page after the login at Google.
+	 *
+	 * @return void
+	 */
+	private function repair_oauth_endpoint(): void {
+		// get the saved rules. WordPress creates them with our endpoint in the next request, if they do not exist.
+		$rules = get_option( 'rewrite_rules' );
+
+		// bail if no rules are saved or our endpoint is part of them.
+		if ( ! is_array( $rules ) || empty( $rules ) || isset( $rules[ $this->get_oauth_slug() . '?$' ] ) ) {
+			return;
+		}
+
+		// create them again.
+		$this->add_oauth_endpoint();
+		flush_rewrite_rules( false );
 	}
 
 	/**
@@ -275,9 +314,6 @@ class GoogleDrive extends Service_Base implements Service {
 		if ( ! class_exists( '\easySettingsForWordPress\Settings' ) ) {
 			return;
 		}
-
-		// add the endpoint for Google OAuth.
-		add_rewrite_rule( $this->get_oauth_slug() . '?$', 'index.php?' . $this->get_oauth_slug() . '=1', 'top' );
 
 		// get the settings object.
 		$settings_obj = Settings::get_instance()->get_settings_obj();
@@ -909,6 +945,11 @@ class GoogleDrive extends Service_Base implements Service {
 		// set the token.
 		$real_redirect_uri = get_option( 'siteurl' ) . '/' . $this->get_oauth_slug() . '/';
 
+		// use a parameter, if no permalink structure is set: the endpoint does not exist then.
+		if ( empty( get_option( 'permalink_structure', '' ) ) ) {
+			$real_redirect_uri = trailingslashit( get_home_url() ) . '?' . $this->get_oauth_slug() . '=1';
+		}
+
 		// show deprecated warning for the old hook name.
 		$real_redirect_uri = apply_filters_deprecated( 'eml_google_drive_real_redirect_uri', array( $real_redirect_uri ), '5.0.0', 'efml_google_drive_real_redirect_uri' );
 
@@ -999,6 +1040,9 @@ class GoogleDrive extends Service_Base implements Service {
 
 		// remember the start of the connection by this user: only then the response of Google is accepted.
 		update_user_meta( get_current_user_id(), self::OAUTH_STARTED_META, time() );
+
+		// make sure that the return URL is available.
+		$this->repair_oauth_endpoint();
 
 		// set params for OAuth2-Request to get access to Google Drive.
 		$params = array(
@@ -1122,6 +1166,11 @@ class GoogleDrive extends Service_Base implements Service {
 		// bail if the slug is unused.
 		if ( empty( get_query_var( $this->get_oauth_slug() ) ) ) {
 			return $template;
+		}
+
+		// bail if this is a visitor: nothing to log, as everyone could request this URL.
+		if ( ! is_user_logged_in() ) {
+			return Helper::get_404_template();
 		}
 
 		// bail if the response does not belong to a connection, which the actual user has started and is allowed to.
